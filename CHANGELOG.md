@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.2.0
 - matrix chart highlights duplicate rows in blue and numeric outlier cells in red, with a legend
 - chart is now drawn when a file has duplicates or outliers but no missing values
 - chart tests moved into `tests/` so CI runs them; removed the stray copy inside the skill folder
