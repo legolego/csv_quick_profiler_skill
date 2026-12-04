@@ -22,7 +22,7 @@ python csv-quick-profiler/scripts/profile_csv.py examples/sales_sample.csv
 python csv-quick-profiler/scripts/profile_csv.py examples/sales_sample.csv --json
 ```
 
-Requires Python 3.8 or newer. Nothing else needs installing.
+Requires Python 3.10 or newer. Nothing else needs installing.
 
 ## Install the skill
 
