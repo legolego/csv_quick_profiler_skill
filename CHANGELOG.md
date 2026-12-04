@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.1.0
+- missing-values chart (SVG, no dependencies)
+
 ## v1.0.0
 - First release: types, missing values, unique counts, duplicates, IQR outliers,
   non-numeric values in numeric columns, inconsistent text variants.

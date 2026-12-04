@@ -44,7 +44,24 @@ the file yourself.
    Keep it skimmable. The user wants to know whether they can trust the
    data and what to do next, not every statistic.
 
-4. **Offer a next step** that fits what you found, such as a cleaning
+4. **Show a missing-values chart** when the report shows missing values in
+   more than one column, or whenever the user asks for a chart. A picture
+   makes patterns obvious that a table hides, such as blanks bunched at the
+   end of the file or two columns that always go missing together.
+
+   ```bash
+   python scripts/missing_chart.py <file.csv> --out <outputs-folder>/missing_matrix.svg
+   ```
+
+   This draws a missingno-style chart as an SVG using only the standard
+   library, so there's nothing to install. Use `--kind matrix` (the default)
+   to show where in the file the gaps are, or `--kind bar` to show how complete
+   each column is. On large files, each pixel row covers many data rows: a
+   faint line means a few gaps and solid white means everything in that range
+   is missing. Save the SVG where the user can see it, display it in your
+   reply, and add one sentence on what the pattern means.
+
+5. **Offer a next step** that fits what you found, such as a cleaning
    script, a chart of a key column, or a deeper look at one issue.
 
 ## Edge cases
