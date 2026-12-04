@@ -1,0 +1,39 @@
+# Runs the tests on every push. When you push a version tag (e.g. v1.1.0),
+# it also builds csv-quick-profiler.zip and attaches it to a GitHub Release,
+# ready to upload to Claude under Customize > Skills.
+name: test-and-release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.8", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m unittest discover tests -v
+
+  release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build skill zip
+        run: zip -r csv-quick-profiler.zip csv-quick-profiler -x '*/__pycache__/*'
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" csv-quick-profiler.zip --generate-notes
