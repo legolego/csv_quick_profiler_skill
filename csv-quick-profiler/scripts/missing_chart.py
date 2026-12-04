@@ -10,38 +10,69 @@ Usage:
     python missing_chart.py data.csv --kind bar         # completeness bar chart
     python missing_chart.py data.csv --out chart.svg    # choose the output path
 
-Missing values use the same rule as profile_csv.py, so the chart and the
-text report always agree.
+The matrix chart also highlights, using the same rules as profile_csv.py so the
+chart and the text report always agree:
+    blue - every row that is an exact duplicate of another row (all copies)
+    red  - individual cells that are outliers (Tukey IQR rule) in numeric columns
+    white - missing cells
 """
 
 import argparse
 import csv
 import os
 import sys
+from collections import Counter
 from html import escape
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from profile_csv import is_missing, sniff_dialect  # noqa: E402
+from profile_csv import (infer_type, iqr_outliers, is_missing, sniff_dialect,  # noqa: E402
+                         to_number)
 
 # Colours and sizes chosen to resemble missingno's default look.
 FILLED = "#404040"
 EMPTY = "#ffffff"
+DUPLICATE = "#1f6fe0"
+OUTLIER = "#e02020"
 TEXT = "#222222"
 FONT = "font-family='Helvetica, Arial, sans-serif'"
 
 
-def load_mask(path):
-    """Return (header, mask) where mask[row][col] is True when the cell is missing."""
+def load_data(path):
+    """Return (header, mask, dup, outlier).
+
+    mask[r][c]    True when the cell is missing
+    dup[r]        True when row r is identical to at least one other row
+    outlier[r][c] True when the cell is a numeric outlier in its column
+    """
     dialect = sniff_dialect(path)
     with open(path, newline="", encoding="utf-8-sig", errors="replace") as f:
         reader = csv.reader(f, dialect)
         header = next(reader, None)
         if header is None:
-            return [], []
-        n = len(header)
-        mask = [[is_missing(row[i]) if i < len(row) else True for i in range(n)]
-                for row in reader]
-    return [h.strip() or f"(unnamed_{i})" for i, h in enumerate(header)], mask
+            return [], [], [], []
+        rows = list(reader)
+    n = len(header)
+    names = [h.strip() or f"(unnamed_{i})" for i, h in enumerate(header)]
+    mask = [[is_missing(r[i]) if i < len(r) else True for i in range(n)] for r in rows]
+
+    counts = Counter(tuple(r) for r in rows)
+    dup = [counts[tuple(r)] > 1 for r in rows]
+
+    outlier = [[False] * n for _ in rows]
+    for c in range(n):
+        present = [r[c] for r in rows if c < len(r) and not is_missing(r[c])]
+        if infer_type(present) not in ("integer", "float"):
+            continue
+        nums = [x for x in map(to_number, present) if x is not None]
+        _, lo, hi = iqr_outliers(nums)
+        if lo is None:
+            continue
+        for i, r in enumerate(rows):
+            if c < len(r) and not is_missing(r[c]):
+                x = to_number(r[c])
+                if x is not None and (x < lo or x > hi):
+                    outlier[i][c] = True
+    return names, mask, dup, outlier
 
 
 def svg_doc(width, height, body, title):
@@ -64,35 +95,65 @@ def column_labels(header, x0, col_w, y):
     return out
 
 
-def missing_runs(mask, col):
-    """Group consecutive missing rows so we draw one rectangle per run, not per cell."""
-    runs, start = [], None
-    for r, row in enumerate(mask):
-        if row[col] and start is None:
+def runs(flags):
+    """Group consecutive True flags so we draw one rectangle per run, not per cell."""
+    out, start = [], None
+    for r, flag in enumerate(flags):
+        if flag and start is None:
             start = r
-        elif not row[col] and start is not None:
-            runs.append((start, r))
+        elif not flag and start is not None:
+            out.append((start, r))
             start = None
     if start is not None:
-        runs.append((start, len(mask)))
-    return runs
+        out.append((start, len(flags)))
+    return out
 
 
-def matrix_chart(header, mask, title):
+def paint(body, flags, x, w, top, plot_h, color):
+    """Draw `flags` (one bool per data row) as coloured bars in a column strip.
+
+    Small files get exact bars. Files with more rows than pixels are grouped into
+    pixel-high bins shaded by the share of flagged rows, so a lone flagged row
+    still shows (faintly) and is never averaged away.
+    """
+    n_rows = len(flags)
+    if n_rows <= plot_h:
+        row_h = plot_h / n_rows
+        for start, end in runs(flags):
+            body.append(f"<rect x='{x:.1f}' y='{top + start * row_h:.2f}' width='{w:.1f}' "
+                        f"height='{(end - start) * row_h:.2f}' fill='{color}'/>")
+        return
+    bins = int(plot_h)
+    per = n_rows / bins
+    row_h = plot_h / bins
+    for b in range(bins):
+        chunk = flags[int(b * per):int((b + 1) * per)]
+        frac = sum(chunk) / len(chunk)
+        if frac:
+            body.append(f"<rect x='{x:.1f}' y='{top + b * row_h:.2f}' width='{w:.1f}' "
+                        f"height='{row_h:.2f}' fill='{color}' fill-opacity='{frac ** 0.5:.3f}'/>")
+
+
+def matrix_chart(header, mask, title, dup=None, outlier=None):
     n_rows, n_cols = len(mask), len(header)
     col_w = max(30, min(80, 700 / n_cols))
     left, top, plot_h, spark_w = 60, 150, 420, 90
     plot_w = col_w * n_cols
-    width, height = left + plot_w + spark_w + 40, top + plot_h + 30
+    width, height = left + plot_w + spark_w + 40, top + plot_h + 70
     body = column_labels(header, left, col_w, top - 10)
     body.append(f"<rect x='{left}' y='{top}' width='{plot_w:.1f}' height='{plot_h}' fill='{FILLED}'/>")
+
+    # Duplicate rows: a blue band across every column (drawn first so white
+    # missing-value gaps and red outlier cells stay visible on top of it).
+    if dup and any(dup):
+        paint(body, dup, left, plot_w, top, plot_h, DUPLICATE)
 
     if n_rows <= plot_h:
         # Small file: one white bar per run of missing rows, exactly like missingno.
         row_h = plot_h / n_rows
         for c in range(n_cols):
             x = left + c * col_w
-            for start, end in missing_runs(mask, c):
+            for start, end in runs([row[c] for row in mask]):
                 body.append(f"<rect x='{x:.1f}' y='{top + start * row_h:.2f}' width='{col_w:.1f}' "
                             f"height='{(end - start) * row_h:.2f}' fill='{EMPTY}'/>")
     else:
@@ -112,6 +173,13 @@ def matrix_chart(header, mask, title):
                     body.append(f"<rect x='{x:.1f}' y='{top + b * row_h:.2f}' width='{col_w:.1f}' "
                                 f"height='{row_h:.2f}' fill='{EMPTY}' "
                                 f"fill-opacity='{frac ** 0.5:.3f}'/>")
+    # Outlier cells: red, drawn above everything else in the column.
+    if outlier:
+        for c in range(n_cols):
+            flags = [row[c] for row in outlier]
+            if any(flags):
+                paint(body, flags, left + c * col_w, col_w, top, plot_h, OUTLIER)
+
     # sqrt shading: a lone gap in ~500 rows shows faintly, 5% missing reads as a
     # light tint, 100% missing is solid white. Linear shading hides small gaps.
 
@@ -139,6 +207,21 @@ def matrix_chart(header, mask, title):
     body.append(f"<polyline points='{' '.join(pts)}' fill='none' stroke='{FILLED}' stroke-width='1.3'/>")
     body.append(f"<text x='{sx0}' y='{top + plot_h + 18}' text-anchor='middle' font-size='12' {FONT}>{lo}</text>")
     body.append(f"<text x='{sx1}' y='{top + plot_h + 18}' text-anchor='middle' font-size='12' {FONT}>{hi}</text>")
+
+    # Legend.
+    ly = top + plot_h + 45
+    n_dup = sum(dup) if dup else 0
+    n_out = sum(map(sum, outlier)) if outlier else 0
+    n_miss = sum(map(sum, mask))
+    for i, (color, label, edge) in enumerate([
+            (DUPLICATE, f"duplicate row ({n_dup:,} rows)", None),
+            (OUTLIER, f"outlier value ({n_out:,} cells)", None),
+            (EMPTY, f"missing ({n_miss:,} cells)", "#999999"),
+            (FILLED, "normal value", None)]):
+        lx = left + i * 190
+        stroke = f" stroke='{edge}'" if edge else ""
+        body.append(f"<rect x='{lx}' y='{ly - 11}' width='14' height='14' fill='{color}'{stroke}/>")
+        body.append(f"<text x='{lx + 20}' y='{ly}' font-size='12' fill='{TEXT}' {FONT}>{label}</text>")
     return svg_doc(width, height, body, title)
 
 
@@ -174,16 +257,22 @@ def main():
     ap.add_argument("--out", help="Output SVG path (default: <file>_missing_<kind>.svg)")
     args = ap.parse_args()
 
-    header, mask = load_mask(args.path)
+    header, mask, dup, outlier = load_data(args.path)
     if not mask:
         sys.exit("No data rows to chart.")
     total = sum(map(sum, mask))
-    if total == 0:
-        print("No missing values found, so there's nothing to chart.")
+    n_dup, n_out = sum(dup), sum(map(sum, outlier))
+    if args.kind == "bar":
+        n_dup = n_out = 0  # the bar chart only shows completeness
+    if total == 0 and n_dup == 0 and n_out == 0:
+        print("No missing values, duplicate rows or outliers found, so there's nothing to chart.")
         return
 
-    title = f"Missing values: {os.path.basename(args.path)} ({total:,} missing cells, {len(mask):,} rows)"
-    svg = (matrix_chart if args.kind == "matrix" else bar_chart)(header, mask, title)
+    title = (f"{os.path.basename(args.path)}: {total:,} missing cells, {n_dup:,} duplicate rows, "
+             f"{n_out:,} outliers ({len(mask):,} rows)") if args.kind == "matrix" else \
+            f"Missing values: {os.path.basename(args.path)} ({total:,} missing cells, {len(mask):,} rows)"
+    svg = (matrix_chart(header, mask, title, dup, outlier) if args.kind == "matrix"
+           else bar_chart(header, mask, title))
 
     name = os.path.splitext(os.path.basename(args.path))[0]
     out = args.out or f"{name}_missing_{args.kind}.svg"

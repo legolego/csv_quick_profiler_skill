@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- matrix chart highlights duplicate rows in blue and numeric outlier cells in red, with a legend
+- chart is now drawn when a file has duplicates or outliers but no missing values
+- chart tests moved into `tests/` so CI runs them; removed the stray copy inside the skill folder
+
 ## v1.1.0
 - missing-values chart (SVG, no dependencies)
 

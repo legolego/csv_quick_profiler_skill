@@ -75,3 +75,39 @@ class TestEdgeCases(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMissingChart(unittest.TestCase):
+    def run_chart(self, *extra):
+        import subprocess
+        script = os.path.join(HERE, "..", "csv-quick-profiler", "scripts", "missing_chart.py")
+        out = os.path.join(tempfile.mkdtemp(), "chart.svg")
+        subprocess.run([sys.executable, script, SAMPLE, "--out", out, *extra], check=True)
+        import xml.dom.minidom
+        xml.dom.minidom.parse(out)  # fails the test if the SVG isn't valid XML
+        with open(out, encoding="utf-8") as f:
+            return f.read()
+
+    def test_matrix_chart(self):
+        svg = self.run_chart()
+        self.assertIn("20 missing cells", svg)
+
+    def test_bar_chart(self):
+        svg = self.run_chart("--kind", "bar")
+        self.assertIn(">183<", svg)  # 'returned' has 183 of 200 values present
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+    def test_matrix_highlights_duplicates_and_outliers(self):
+        svg = self.run_chart()
+        self.assertIn("1f6fe0", svg)   # blue: duplicate rows
+        self.assertIn("e02020", svg)   # red: outlier cells
+        self.assertIn("2 duplicate rows", svg)  # both copies, not just the extra one
+        self.assertIn("2 outliers", svg)
+
+    def test_bar_chart_has_no_highlights(self):
+        svg = self.run_chart("--kind", "bar")
+        self.assertNotIn("1f6fe0", svg)
+        self.assertNotIn("e02020", svg)

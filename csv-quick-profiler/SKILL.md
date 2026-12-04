@@ -56,7 +56,10 @@ the file yourself.
    This draws a missingno-style chart as an SVG using only the standard
    library, so there's nothing to install. Use `--kind matrix` (the default)
    to show where in the file the gaps are, or `--kind bar` to show how complete
-   each column is. On large files, each pixel row covers many data rows: a
+   each column is. The matrix also highlights **duplicate rows in blue** (every
+   copy, across the full row) and **outlier values in red** (individual cells in
+   numeric columns), with a legend and counts, so mention them in your sentence.
+   On large files, each pixel row covers many data rows: a
    faint line means a few gaps and solid white means everything in that range
    is missing. Save the SVG where the user can see it, display it in your
    reply, and add one sentence on what the pattern means.

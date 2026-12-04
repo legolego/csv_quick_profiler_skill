@@ -9,7 +9,8 @@ A [Claude skill](https://claude.com/docs/skills/how-to) that gives a fast, relia
 ```
 csv-quick-profiler/          ← the skill itself (this folder is what you upload)
 ├── SKILL.md                 ← when to use the skill + instructions for Claude
-└── scripts/profile_csv.py   ← standard-library-only profiler
+├── scripts/profile_csv.py   ← standard-library-only profiler
+└── scripts/missing_chart.py ← SVG chart: missing (white), duplicates (blue), outliers (red)
 examples/sales_sample.csv    ← sample data with planted problems
 tests/test_profile_csv.py    ← unit tests (python -m unittest discover tests)
 .github/workflows/           ← CI: tests on every push, zip built on each release
